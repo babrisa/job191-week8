@@ -68,3 +68,47 @@ def test_shopping_list_malformed_ids_400():
 
 def test_shopping_list_missing_ids_422():
     assert client.get("/shopping-list").status_code == 422
+
+
+def test_scaled_recipe_doubles_quantities():
+    rid = client.post(
+        "/recipes",
+        json={
+            "title": "ScaleCake",
+            "ingredients": ["200 g flour", "2 eggs", "1/2 cup milk", "salt", "1.5 tsp vanilla"],
+            "tags": ["dessert"],
+        },
+    ).json()["id"]
+    r = client.get(f"/recipes/{rid}/scaled", params={"factor": 2})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["id"] == rid
+    assert body["title"] == "ScaleCake"
+    assert body["tags"] == ["dessert"]
+    assert body["ingredients"] == ["400 g flour", "4 eggs", "1 cup milk", "salt", "3 tsp vanilla"]
+    # the stored recipe is not modified
+    assert client.get(f"/recipes/{rid}").json()["ingredients"][0] == "200 g flour"
+
+
+def test_scaled_recipe_fractional_factor():
+    rid = _mk("ScaleHalf", ["200 g flour", "3 eggs"])
+    r = client.get(f"/recipes/{rid}/scaled", params={"factor": 0.5})
+    assert r.status_code == 200
+    assert r.json()["ingredients"] == ["100 g flour", "1.5 eggs"]
+
+
+def test_scaled_recipe_keeps_non_quantity_ingredients():
+    rid = _mk("ScaleSalt", ["salt", "  pinch of pepper", "2x butter"])
+    r = client.get(f"/recipes/{rid}/scaled", params={"factor": 3})
+    assert r.json()["ingredients"] == ["salt", "  pinch of pepper", "2x butter"]
+
+
+def test_scaled_recipe_unknown_404():
+    assert client.get("/recipes/99999/scaled", params={"factor": 2}).status_code == 404
+
+
+def test_scaled_recipe_bad_factor_422():
+    rid = _mk("ScaleBad", ["1 egg"])
+    for bad in ["0", "-1", "abc", "inf"]:
+        assert client.get(f"/recipes/{rid}/scaled", params={"factor": bad}).status_code == 422
+    assert client.get(f"/recipes/{rid}/scaled").status_code == 422

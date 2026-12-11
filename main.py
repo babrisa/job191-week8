@@ -11,11 +11,12 @@ Test:
     pytest
 """
 import json
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -123,3 +124,39 @@ def shopping_list(ids: str):
             if name:
                 seen.setdefault(name.casefold(), name)
     return {"ids": id_list, "ingredients": list(seen.values())}
+
+
+_LEADING_QTY = re.compile(r"^(\s*)(\d+/\d+|\d+(?:\.\d+)?)(?=\s|$)")
+
+
+def _format_qty(value: float) -> str:
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _scale_ingredient(ing: str, factor: float) -> str:
+    """Scale a leading quantity such as "200 g flour" or "1/2 cup milk".
+    Ingredients without a leading number are returned unchanged."""
+    m = _LEADING_QTY.match(ing)
+    if m is None:
+        return ing
+    tok = m.group(2)
+    if "/" in tok:
+        num, den = tok.split("/")
+        if float(den) == 0:
+            return ing
+        value = float(num) / float(den)
+    else:
+        value = float(tok)
+    return m.group(1) + _format_qty(value * factor) + ing[m.end(2):]
+
+
+@app.get("/recipes/{recipe_id}/scaled")
+def scaled_recipe(
+    recipe_id: int,
+    factor: float = Query(..., gt=0, allow_inf_nan=False),
+):
+    """Return the recipe with leading ingredient quantities multiplied by factor."""
+    recipe = get_recipe(recipe_id)
+    recipe["ingredients"] = [_scale_ingredient(i, factor) for i in recipe["ingredients"]]
+    return recipe
