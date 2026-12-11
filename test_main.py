@@ -146,3 +146,28 @@ def test_scaled_recipe_leaves_stored_recipe_unchanged():
     rid = _mk("ScaleStored", ings)
     client.get(f"/recipes/{rid}/scaled", params={"factor": 3})
     assert client.get(f"/recipes/{rid}").json()["ingredients"] == ings
+
+
+def test_scaled_recipe_factor_one_keeps_text():
+    ings = ["2.675 g salt", "1/3 cup water", "1 1/2 cups flour"]
+    rid = _mk("ScaleOne", ings)
+    body = client.get(f"/recipes/{rid}/scaled", params={"factor": 1}).json()
+    assert body["ingredients"] == ings
+
+
+def test_scaled_recipe_spaced_slash_left_unchanged():
+    rid = _mk("ScaleSlash", ["1 / 2 cup sugar"])
+    body = client.get(f"/recipes/{rid}/scaled", params={"factor": 2}).json()
+    assert body["ingredients"] == ["1 / 2 cup sugar"]
+
+
+def test_scaled_recipe_zero_denominator_left_unchanged():
+    rid = _mk("ScaleZeroDen", ["1 1/0 cup milk", "1/0 cup water"])
+    body = client.get(f"/recipes/{rid}/scaled", params={"factor": 2}).json()
+    assert body["ingredients"] == ["1 1/0 cup milk", "1/0 cup water"]
+
+
+def test_scaled_recipe_factor_boundaries_accepted():
+    rid = _mk("ScaleBounds", ["1 egg"])
+    assert client.get(f"/recipes/{rid}/scaled", params={"factor": 0.01}).json()["ingredients"] == ["0.01 egg"]
+    assert client.get(f"/recipes/{rid}/scaled", params={"factor": 1000}).json()["ingredients"] == ["1000 egg"]
