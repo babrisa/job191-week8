@@ -28,3 +28,17 @@ def test_list_recipes():
 def test_unknown_recipe_404():
     r = client.get("/recipes/99999")
     assert r.status_code == 404
+
+
+def test_tag_filter():
+    client.post("/recipes", json={"title": "TagFilterSoup", "tags": ["tfdinner"]})
+    client.post("/recipes", json={"title": "TagFilterEggs", "tags": ["tfbreakfast", "quick"]})
+    r = client.get("/recipes", params={"tag": "tfbreakfast"})
+    assert r.status_code == 200
+    titles = [rec["title"] for rec in r.json()]
+    assert "TagFilterEggs" in titles
+    assert "TagFilterSoup" not in titles
+    assert all("tfbreakfast" in rec["tags"] for rec in r.json())
+    assert client.get("/recipes", params={"tag": "nosuchtag"}).json() == []
+    all_titles = [rec["title"] for rec in client.get("/recipes").json()]
+    assert "TagFilterSoup" in all_titles and "TagFilterEggs" in all_titles
