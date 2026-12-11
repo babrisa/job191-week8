@@ -96,3 +96,30 @@ def get_recipe(recipe_id: int):
     if row is None:
         raise HTTPException(status_code=404, detail="unknown recipe")
     return _row_to_recipe(row)
+
+
+@app.get("/shopping-list")
+def shopping_list(ids: str):
+    """Merge ingredients of the given recipes (comma-separated ids), de-duplicated
+    case-insensitively, in first-seen order. Malformed ids -> 400, unknown ids -> 404."""
+    try:
+        id_list = [int(p) for p in ids.split(",")]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="ids must be comma-separated integers")
+    id_list = list(dict.fromkeys(id_list))
+    with closing(get_db()) as conn:
+        marks = ",".join("?" * len(id_list))
+        rows = conn.execute(
+            f"SELECT * FROM recipes WHERE id IN ({marks})", id_list
+        ).fetchall()
+    by_id = {r["id"]: _row_to_recipe(r) for r in rows}
+    missing = [i for i in id_list if i not in by_id]
+    if missing:
+        raise HTTPException(status_code=404, detail=f"unknown recipe ids: {missing}")
+    seen: dict[str, str] = {}
+    for i in id_list:
+        for ing in by_id[i]["ingredients"]:
+            name = ing.strip()
+            if name:
+                seen.setdefault(name.casefold(), name)
+    return {"ids": id_list, "ingredients": list(seen.values())}
