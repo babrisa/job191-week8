@@ -28,3 +28,29 @@ def test_list_recipes():
 def test_unknown_recipe_404():
     r = client.get("/recipes/99999")
     assert r.status_code == 404
+
+
+def _mk(title, ingredients):
+    return client.post("/recipes", json={"title": title, "ingredients": ingredients}).json()["id"]
+
+
+def test_shopping_list_merges_and_dedupes():
+    a = _mk("A", ["flour", "Milk", "eggs"])
+    b = _mk("B", ["milk", " flour ", "sugar"])
+    r = client.get(f"/shopping-list?ids={a},{b},{a}")
+    assert r.status_code == 200
+    assert r.json()["ingredients"] == ["flour", "Milk", "eggs", "sugar"]
+
+
+def test_shopping_list_unknown_id_404():
+    a = _mk("A", ["flour"])
+    assert client.get(f"/shopping-list?ids={a},99999").status_code == 404
+
+
+def test_shopping_list_malformed_ids_400():
+    for bad in ["abc", "1,,2", "1,x", ""]:
+        assert client.get("/shopping-list", params={"ids": bad}).status_code == 400
+
+
+def test_shopping_list_missing_ids_422():
+    assert client.get("/shopping-list").status_code == 422
