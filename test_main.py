@@ -109,6 +109,40 @@ def test_scaled_recipe_unknown_404():
 
 def test_scaled_recipe_bad_factor_422():
     rid = _mk("ScaleBad", ["1 egg"])
-    for bad in ["0", "-1", "abc", "inf"]:
+    for bad in ["0", "-1", "abc", "inf", "nan", "1e-9", "0.001", "1001", "1e308"]:
         assert client.get(f"/recipes/{rid}/scaled", params={"factor": bad}).status_code == 422
     assert client.get(f"/recipes/{rid}/scaled").status_code == 422
+
+
+def test_scaled_recipe_mixed_number():
+    rid = _mk("ScaleMixed", ["1 1/2 cups flour", "2 1/4 tsp salt"])
+    body = client.get(f"/recipes/{rid}/scaled", params={"factor": 2}).json()
+    assert body["ingredients"] == ["3 cups flour", "4.5 tsp salt"]
+    body = client.get(f"/recipes/{rid}/scaled", params={"factor": 0.1}).json()
+    assert body["ingredients"][0] == "0.15 cups flour"
+
+
+def test_scaled_recipe_tiny_quantity_not_zero():
+    rid = _mk("ScaleTiny", ["1 egg", "200 g flour"])
+    body = client.get(f"/recipes/{rid}/scaled", params={"factor": 0.01}).json()
+    assert body["ingredients"] == ["0.01 egg", "2 g flour"]
+
+
+def test_scaled_recipe_decimal_at_fractional_factor():
+    rid = _mk("ScaleDec", ["1.5 cups milk"])
+    body = client.get(f"/recipes/{rid}/scaled", params={"factor": 0.5}).json()
+    assert body["ingredients"] == ["0.75 cups milk"]
+
+
+def test_scaled_recipe_huge_quantity_left_unchanged():
+    huge = "9" * 400 + " g flour"  # float() overflows to inf, so the scaled value is not finite
+    rid = _mk("ScaleHuge", [huge])
+    body = client.get(f"/recipes/{rid}/scaled", params={"factor": 2}).json()
+    assert body["ingredients"] == [huge]
+
+
+def test_scaled_recipe_leaves_stored_recipe_unchanged():
+    ings = ["200 g flour", "1 1/2 cups milk", "2 eggs", "salt"]
+    rid = _mk("ScaleStored", ings)
+    client.get(f"/recipes/{rid}/scaled", params={"factor": 3})
+    assert client.get(f"/recipes/{rid}").json()["ingredients"] == ings
